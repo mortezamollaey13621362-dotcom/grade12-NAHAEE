@@ -1,4 +1,4 @@
-// js/utils/SectionRenderer.js
+// js/utils/SectionRenderer.js - نسخه اصلاح شده
 
 export class SectionRenderer {
     constructor(app) {
@@ -214,8 +214,23 @@ export class SectionRenderer {
     _updateProgress(sectionName) {
         try {
             const lesson = this.app.lessonManager?.getCurrentLesson?.();
-            if (lesson && this.app.progressManager) {
-                this.app.progressManager.markSectionCompleted(lesson.id, sectionName);
+            const lessonId = this.app.lessonManager?.getCurrentLessonId?.() || 1;
+            
+            if (lessonId && this.app.progressManager) {
+                // استفاده از متد جدید updateLessonProgress به جای markSectionCompleted
+                if (typeof this.app.progressManager.updateLessonProgress === 'function') {
+                    this.app.progressManager.updateLessonProgress(
+                        lessonId,
+                        sectionName,
+                        {
+                            completed: true,
+                            lastAccessed: new Date().toISOString()
+                        }
+                    );
+                    console.log(`📊 Progress updated for section: ${sectionName}`);
+                } else {
+                    console.warn('⚠️ ProgressManager.updateLessonProgress method not found');
+                }
             }
         } catch (error) {
             console.warn('⚠️ Could not update progress:', error);

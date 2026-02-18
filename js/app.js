@@ -1,4 +1,5 @@
-// js/app.js - نسخه نهایی و صحیح با PWA و آفلاین
+// js/app.js - نسخه نهایی با اصلاحات Quiz
+import Quiz from './modules/Quiz.js';
 import { LessonManager } from './modules/LessonManager.js';
 import { Vocabulary } from './modules/Vocabulary.js';
 import { Grammar } from './modules/Grammar.js';
@@ -6,14 +7,15 @@ import { Conversation } from './modules/Conversation.js';
 import { Speaking } from './modules/Speaking.js';
 import { Listening } from './modules/Listening.js';
 import { ReviewManager } from './modules/review/ReviewManager.js';
-import { Quiz } from './modules/Quiz.js';
+import QuizHistoryManager from './modules/QuizHistoryManager.js';
+import ProgressManager from './modules/ProgressManager.js';
+import PDFGenerator from './utils/PDFGenerator.js';
 import { Games } from './modules/Games.js';
 import { Flashcards } from './modules/Flashcards.js';
 import { AudioManager } from './modules/AudioManager.js';
-import { ProgressManager } from './modules/ProgressManager.js';
 import { SectionRenderer } from './modules/SectionRenderer.js';
 import { UI } from './utils/UI.js';
-import { CacheManager } from './utils/CacheManager.js'; // 🆕 اضافه شد
+import { CacheManager } from './utils/CacheManager.js';
 
 const SECTIONS_CONFIG = [
     { id: 'vocab', name: 'واژگان', icon: 'fas fa-book' },
@@ -33,9 +35,10 @@ export class English7App {
         this.lessonManager = new LessonManager(this);
         this.audioManager = new AudioManager();
         this.progressManager = new ProgressManager(this.lessonManager);
-        this.cacheManager = new CacheManager(); // 🆕 اضافه شد
+        this.progressManager.checkAndUpdateProgress();
+        this.cacheManager = new CacheManager();
         
-        // ماژول‌ها (بدون ایجاد Grammar در کنسترکتور)
+        // ماژول‌ها
         this.vocabulary = new Vocabulary(this.lessonManager);
         this.conversation = new Conversation();
         this.listening = new Listening();
@@ -50,22 +53,195 @@ export class English7App {
             currentSection: 'vocab',
             isLessonActive: false,
             isReviewMode: false,
-            isOnline: navigator.onLine, // 🆕 اضافه شد
-            isAppInstalled: false, // 🆕 اضافه شد
-            isServiceWorkerRegistered: false // 🆕 اضافه شد
+            isOnline: navigator.onLine,
+            isAppInstalled: false,
+            isServiceWorkerRegistered: false,
+            // 🔥 اضافه شده: وضعیت راه‌اندازی Quiz
+            quizInitialized: false
         };
         this.sectionHandlers = {};
         this.dom = {};
         this.staticTemplates = {};
         this.scrollToTopBtn = null;
         
-        // 🆕 ثبت متغیرهای global
+        // ثبت متغیرهای global
         window.app = this;
         window.conversationModule = this.conversation;
-        window.english7App = this; // برای دسترسی از console
+        window.english7App = this;
+        window.englishApp = this;
         
         console.log('🎯 English7App instanced successfully.');
+        
+        this.showLoadingScreen();
         this.setupReviewEventDelegation();
+    }
+
+    // ==================== متدهای Loading Screen ====================
+    showLoadingScreen() {
+        const existing = document.getElementById('app-loading-screen');
+        if (existing) existing.remove();
+        
+        const loadingScreen = document.createElement('div');
+        loadingScreen.id = 'app-loading-screen';
+        loadingScreen.innerHTML = `
+            <div class="loading-container">
+                <div class="loading-spinner"></div>
+                <div class="loading-text">در حال راه‌اندازی English12App</div>
+                <div class="loading-subtext">لطفاً کمی صبر کنید...</div>
+            </div>
+        `;
+        
+        loadingScreen.style.cssText = `
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 999999;
+            font-family: 'Vazirmatn', sans-serif;
+        `;
+        
+        const container = loadingScreen.querySelector('.loading-container');
+        container.style.cssText = `
+            text-align: center;
+            max-width: 320px;
+            padding: 30px;
+        `;
+        
+        const spinner = loadingScreen.querySelector('.loading-spinner');
+        spinner.style.cssText = `
+            width: 60px;
+            height: 60px;
+            border: 4px solid rgba(255,255,255,0.3);
+            border-radius: 50%;
+            border-top-color: #00ff88;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 25px;
+        `;
+        
+        const text = loadingScreen.querySelector('.loading-text');
+        text.style.cssText = `
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 10px;
+            color: white;
+        `;
+        
+        const subtext = loadingScreen.querySelector('.loading-subtext');
+        subtext.style.cssText = `
+            font-size: 14px;
+            opacity: 0.8;
+            color: rgba(255,255,255,0.9);
+        `;
+        
+        if (!document.querySelector('#loading-screen-styles')) {
+            const style = document.createElement('style');
+            style.id = 'loading-screen-styles';
+            style.textContent = `
+                @keyframes spin {
+                    to { transform: rotate(360deg); }
+                }
+                #app-loading-screen.fade-out {
+                    opacity: 0;
+                    visibility: hidden;
+                    transition: opacity 0.6s ease, visibility 0.6s;
+                }
+            `;
+            document.head.appendChild(style);
+        }
+        
+        document.body.appendChild(loadingScreen);
+        this.loadingScreen = loadingScreen;
+    }
+    
+    hideLoadingScreen() {
+        const loadingScreen = document.getElementById('app-loading-screen');
+        if (loadingScreen) {
+            loadingScreen.classList.add('fade-out');
+            setTimeout(() => {
+                if (loadingScreen.parentNode) {
+                    loadingScreen.remove();
+                }
+            }, 600);
+        }
+    }
+
+    // ==================== متد جدید: راه‌اندازی اولیه Quiz ====================
+    async initializeQuiz() {
+        try {
+            console.log('📚 در حال راه‌اندازی اولیه Quiz برای درس‌های ۱ تا ۸...');
+            
+            if (this.quiz && typeof this.quiz.initialize === 'function') {
+                await this.quiz.initialize([1, 2, 3, 4, 5, 6, 7, 8]);
+                this.state.quizInitialized = true;
+                console.log('✅ Quiz با موفقیت راه‌اندازی شد');
+            } else {
+                console.log('ℹ️ متد initialize در Quiz وجود ندارد، از روش پیش‌فرض استفاده می‌شود');
+                this.state.quizInitialized = true;
+            }
+        } catch (error) {
+            console.error('❌ خطا در راه‌اندازی Quiz:', error);
+            this.state.quizInitialized = false;
+        }
+    }
+
+    // ==================== متد جدید: مدیریت بخش Quiz ====================
+    async handleQuizSection() {
+        console.log('🎯 Initializing Quiz module...');
+        
+        try {
+            if (!this.state.quizInitialized) {
+                await this.initializeQuiz();
+            }
+            
+            if (!this.quiz) {
+                throw new Error('Quiz module not initialized');
+            }
+            
+            const html = this.quiz.getHtml ? this.quiz.getHtml() : '';
+            
+            if (!document.getElementById('quiz-module-root') && this.dom.sectionContainer) {
+                console.log('🛠️ Creating quiz-module-root container...');
+                const quizContainer = document.createElement('div');
+                quizContainer.id = 'quiz-module-root';
+                quizContainer.className = 'quiz-wrapper';
+                this.dom.sectionContainer.appendChild(quizContainer);
+            }
+            
+            setTimeout(() => {
+                if (this.quiz && typeof this.quiz.bindEvents === 'function') {
+                    this.quiz.bindEvents();
+                }
+            }, 200);
+            
+            return html;
+            
+        } catch (error) {
+            console.error('❌ Error in quiz section:', error);
+            return `
+                <div class="error-section" style="padding: 40px; text-align: center;">
+                    <div class="error-icon" style="font-size: 48px; margin-bottom: 20px;">❌</div>
+                    <h3 style="margin-bottom: 15px;">خطا در بارگذاری آزمون</h3>
+                    <p style="margin-bottom: 20px; color: #666;">${error.message}</p>
+                    <button class="btn-gradient" onclick="app.retryQuiz()">
+                        <i class="fas fa-redo"></i> تلاش مجدد
+                    </button>
+                </div>
+            `;
+        }
+    }
+
+    // ==================== متد جدید: تلاش مجدد ====================
+    async retryQuiz() {
+        console.log('🔄 Retrying quiz initialization...');
+        this.state.quizInitialized = false;
+        await this.initializeQuiz();
+        await this.switchSection('quiz');
     }
 
     async init() {
@@ -73,13 +249,8 @@ export class English7App {
             await this.waitForDOM();
             this.cacheDOM();
             
-            // 🆕 بررسی و ثبت Service Worker
             await this.registerServiceWorker();
-            
-            // 🆕 تنظیم دکمه نصب PWA
             this.setupPWAInstallation();
-            
-            // 🆕 مدیریت وضعیت آنلاین/آفلاین
             this.setupOnlineStatus();
             
             await Promise.all([
@@ -92,23 +263,28 @@ export class English7App {
             this.setupEventListeners();
             this.renderHomePage();
             
-            // 🆕 کش کردن داده‌های درس‌ها در پس‌زمینه
+            // 🔥 اضافه شده: راه‌اندازی اولیه Quiz
+            await this.initializeQuiz();
+            
             this.prefetchLessonData();
             
             UI.showSuccess('برنامه آماده است!');
             console.timeEnd('AppInitialization');
             
-            // 🆕 نمایش اطلاعات PWA
+            setTimeout(() => {
+                this.hideLoadingScreen();
+            }, 800);
+            
             this.showPWAStatus();
             
         } catch (error) {
-            console.error('❌ Critical Error during initialization:', error);
+            console.error('❌ خطای بحرانی در راه‌اندازی:', error);
             UI.showError('خطا در بارگذاری برنامه. لطفاً صفحه را رفرش کنید.');
+            this.hideLoadingScreen();
         }
     }
 
-    // ==================== 🆕 توابع جدید PWA و آفلاین ====================
-
+    // ==================== PWA و آفلاین ====================
     async registerServiceWorker() {
         if ('serviceWorker' in navigator) {
             try {
@@ -119,12 +295,10 @@ export class English7App {
                 this.state.isServiceWorkerRegistered = true;
                 console.log('✅ Service Worker ثبت شد:', registration);
                 
-                // بررسی آپدیت Service Worker
                 if (registration.waiting) {
                     this.showServiceWorkerUpdate(registration);
                 }
                 
-                // گوش دادن به آپدیت‌ها
                 registration.addEventListener('updatefound', () => {
                     const newWorker = registration.installing;
                     newWorker.addEventListener('statechange', () => {
@@ -152,7 +326,6 @@ export class English7App {
             e.preventDefault();
             deferredPrompt = e;
             
-            // نمایش دکمه نصب
             if (installBtn) {
                 installBtn.style.display = 'flex';
                 installBtn.classList.add('visible');
@@ -178,11 +351,9 @@ export class English7App {
             console.log('🎉 اپلیکیشن نصب شد');
             this.state.isAppInstalled = true;
             this.showNotification('✅ اپلیکیشن با موفقیت نصب شد!', 'success');
-            
             if (installBtn) installBtn.style.display = 'none';
         });
         
-        // بررسی اگر اپ قبلاً نصب شده
         if (window.matchMedia('(display-mode: standalone)').matches || 
             window.navigator.standalone) {
             this.state.isAppInstalled = true;
@@ -199,7 +370,6 @@ export class English7App {
             
             if (this.state.isOnline) {
                 offlineIndicator.classList.remove('show');
-                // وقتی آنلاین شدیم، داده‌ها را sync کنیم
                 this.syncOfflineData();
             } else {
                 offlineIndicator.classList.add('show');
@@ -234,7 +404,6 @@ export class English7App {
         
         console.log('📱 وضعیت PWA:', statusInfo);
         
-        // اگر اپ نصب نشده و کاربر آنلاین است، پیشنهاد نصب بده
         if (!this.state.isAppInstalled && this.state.isOnline) {
             setTimeout(() => {
                 this.showInstallPrompt();
@@ -243,15 +412,10 @@ export class English7App {
     }
 
     getDisplayMode() {
-        if (window.matchMedia('(display-mode: standalone)').matches) {
-            return 'standalone';
-        } else if (window.matchMedia('(display-mode: fullscreen)').matches) {
-            return 'fullscreen';
-        } else if (window.matchMedia('(display-mode: minimal-ui)').matches) {
-            return 'minimal-ui';
-        } else if (window.navigator.standalone) {
-            return 'standalone (iOS)';
-        }
+        if (window.matchMedia('(display-mode: standalone)').matches) return 'standalone';
+        if (window.matchMedia('(display-mode: fullscreen)').matches) return 'fullscreen';
+        if (window.matchMedia('(display-mode: minimal-ui)').matches) return 'minimal-ui';
+        if (window.navigator.standalone) return 'standalone (iOS)';
         return 'browser';
     }
 
@@ -287,40 +451,27 @@ export class English7App {
         
         document.body.appendChild(modal);
         
-        modal.querySelector('.close-btn').onclick = () => {
-            modal.remove();
-        };
-        
+        modal.querySelector('.close-btn').onclick = () => modal.remove();
         modal.querySelector('#dontAskAgain').onclick = () => {
             localStorage.setItem('pwa_install_prompt_seen', 'true');
             modal.remove();
         };
-        
         modal.querySelector('#installNow').onclick = () => {
             const installBtn = document.getElementById('installBtn');
-            if (installBtn && installBtn.style.display !== 'none') {
-                installBtn.click();
-            }
+            if (installBtn && installBtn.style.display !== 'none') installBtn.click();
             modal.remove();
         };
         
-        setTimeout(() => {
-            modal.remove();
-        }, 15000);
+        setTimeout(() => modal.remove(), 15000);
     }
 
-async prefetchLessonData() {
-    // غیرفعال - درس‌ها به صورت خودکار مدیریت می‌شوند
-    console.log('✅ سیستم خودکار برای درس‌های جدید آماده است');
-    return;
-}
+    async prefetchLessonData() {
+        console.log('✅ سیستم خودکار برای درس‌های جدید آماده است');
+        return;
+    }
+
     async syncOfflineData() {
-        // این تابع می‌تواند برای همگام‌سازی داده‌های آفلاین با سرور استفاده شود
         console.log('🔄 همگام‌سازی داده‌های آفلاین...');
-        
-        // در اینجا می‌توانید منطق sync با سرور را اضافه کنید
-        // مثلاً ارسال پیشرفت‌های کاربر به سرور
-        
         this.showNotification('✅ داده‌ها همگام‌سازی شدند', 'success');
     }
 
@@ -340,10 +491,7 @@ async prefetchLessonData() {
         
         document.body.appendChild(modal);
         
-        modal.querySelector('#updateLater').onclick = () => {
-            modal.remove();
-        };
-        
+        modal.querySelector('#updateLater').onclick = () => modal.remove();
         modal.querySelector('#updateNow').onclick = () => {
             if (registration.waiting) {
                 registration.waiting.postMessage({ type: 'SKIP_WAITING' });
@@ -353,8 +501,7 @@ async prefetchLessonData() {
         };
     }
 
-    // ==================== توابع اصلی (بدون تغییر) ====================
-
+    // ==================== توابع اصلی ====================
     waitForDOM() {
         return new Promise(resolve => {
             if (document.readyState === 'loading') {
@@ -376,13 +523,13 @@ async prefetchLessonData() {
             navButtons: document.querySelectorAll('.nav-btn'),
             backButton: document.querySelector('.btn-back'),
             reviewSection: document.getElementById('review-section'),
-            installBtn: document.getElementById('installBtn') // 🆕 اضافه شد
+            installBtn: document.getElementById('installBtn'),
+            quizModuleRoot: document.getElementById('quiz-module-root')
         };
         
         console.log('🔍 DOM elements cached');
         
         if (!this.dom.reviewSection && this.dom.lessonPage) {
-            console.log('🛠️ Creating review-section dynamically');
             this.dom.reviewSection = document.createElement('div');
             this.dom.reviewSection.id = 'review-section';
             this.dom.reviewSection.className = 'review-section';
@@ -550,9 +697,7 @@ async prefetchLessonData() {
             this.dom.lessonsContainer.innerHTML = html;
             this.dom.lessonsContainer.onclick = (e) => {
                 const btn = e.target.closest('.start-lesson-btn');
-                if (btn) {
-                    this.openLesson(btn.dataset.lessonId);
-                }
+                if (btn) this.openLesson(btn.dataset.lessonId);
             };
         }
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -572,6 +717,7 @@ async prefetchLessonData() {
         if (this.dom.lessonSubtitle) this.dom.lessonSubtitle.textContent = lesson.subtitle;
         try {
             UI.showLoading(true);
+            
             this.reviewManager = new ReviewManager(lessonId);
             const reviewInitResult = await this.reviewManager.initialize();
             if (!reviewInitResult.success) {
@@ -586,7 +732,10 @@ async prefetchLessonData() {
                 this.lessonManager.loadLessonData(lessonId),
                 this.conversation.loadData(lessonId),
                 this.listening.loadData(lessonId),
-                this.quiz.loadData ? this.quiz.loadData(lessonId) : Promise.resolve()
+                this.quiz.init(lessonId).catch(err => {
+                    console.warn('⚠️ Quiz initialization warning:', err);
+                    return true;
+                })
             ]);
             
             UI.showLoading(false);
@@ -602,6 +751,7 @@ async prefetchLessonData() {
     async switchSection(sectionId) {
         if (!sectionId) return;
         console.log(`🔄 Switching to section: ${sectionId}`);
+        
         if (this.state.currentSection === 'speaking' && this.speaking) {
             console.log('🧹 Cleaning up Speaking module...');
             this.speaking.cleanup();
@@ -609,18 +759,30 @@ async prefetchLessonData() {
         if (this.state.currentSection === 'conversation' && this.conversation) this.conversation.stopPlayback();
         if (this.state.currentSection === 'listening' && this.listening) this.listening.stopPlayback();
         if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        
         this.state.currentSection = sectionId;
+        
         this.dom.navButtons.forEach(btn => {
             btn.classList.toggle('active', btn.dataset.section === sectionId);
         });
+        
         if (!this.dom.sectionContainer && sectionId !== 'review') {
             console.error('❌ sectionContainer not found!');
             return;
         }
+        
         this.hideAllModules();
+        
         try {
             if (sectionId === 'review') {
                 await this.handleReviewSection();
+            } else if (sectionId === 'quiz') {
+                // 🔥 اضافه شده: بخش Quiz
+                const content = await this.handleQuizSection();
+                if (this.dom.sectionContainer) {
+                    this.dom.sectionContainer.style.display = 'block';
+                    this.dom.sectionContainer.innerHTML = content;
+                }
             } else {
                 await this.handleOtherSections(sectionId);
             }
@@ -632,6 +794,7 @@ async prefetchLessonData() {
 
     async handleReviewSection() {
         console.log('🎯 Handling Review section with ReviewManager...');
+        
         if (!this.dom.reviewSection || !document.getElementById('review-section')) {
             console.log('🔄 Review section not ready, creating...');
             this.createReviewSection();
@@ -643,10 +806,12 @@ async prefetchLessonData() {
                 return;
             }
         }
+        
         if (this.dom.sectionContainer) {
             this.dom.sectionContainer.style.display = 'none';
         }
         this.dom.reviewSection.style.display = 'block';
+        
         if (!this.reviewManager) {
             this.dom.reviewSection.innerHTML = `
                 <div class="error-section">
@@ -657,6 +822,7 @@ async prefetchLessonData() {
             `;
             return;
         }
+        
         if (!this.reviewManager.isReady()) {
             this.dom.reviewSection.innerHTML = `
                 <div class="loading-section">
@@ -678,6 +844,7 @@ async prefetchLessonData() {
                 return;
             }
         }
+        
         this.renderReviewDashboard();
         console.log('✅ Review section rendered');
     }
@@ -687,13 +854,16 @@ async prefetchLessonData() {
         const todayStatus = this.reviewManager.getTodayStatus();
         const progress = this.reviewManager.getProgress();
         const sessionStats = this.reviewManager.getSessionStats();
+        
         console.log('📊 Rendering dashboard with updated stats:', {
             dueCount: todayStatus.dueCount,
             reviewedToday: todayStatus.totalReviewed,
             sessionStats: sessionStats
         });
+        
         const accuracy = sessionStats.reviewed > 0 ?
             Math.round((sessionStats.correct / sessionStats.reviewed) * 100) : 0;
+        
         const html = `
             <div class="review-dashboard">
                 <div class="dashboard-header">
@@ -792,6 +962,7 @@ async prefetchLessonData() {
                 </div>
             </div>
         `;
+        
         if (this.dom.reviewSection) {
             this.dom.reviewSection.innerHTML = html;
         }
@@ -857,57 +1028,33 @@ async prefetchLessonData() {
             this.dom.reviewSection = reviewSection;
             return reviewSection;
         }
+        
         const lessonPage = document.getElementById('lesson-page');
         if (!lessonPage) {
             console.error('❌ lessonPage not found! Cannot create review-section');
             setTimeout(() => {
                 const lessonPageRetry = document.getElementById('lesson-page');
-                if (lessonPageRetry) {
-                    this.createReviewSection();
-                } else {
-                    console.error('❌ lessonPage still not found after retry');
-                }
+                if (lessonPageRetry) this.createReviewSection();
+                else console.error('❌ lessonPage still not found after retry');
             }, 500);
             return;
         }
+        
         reviewSection = document.createElement('div');
         reviewSection.id = 'review-section';
         reviewSection.className = 'review-section';
         reviewSection.style.display = 'none';
         lessonPage.appendChild(reviewSection);
-        console.log('✅ review-section created successfully at:', {
-            parent: lessonPage.id,
-            child: reviewSection.id,
-            position: 'after section-container'
-        });
+        console.log('✅ review-section created successfully');
         this.dom.reviewSection = reviewSection;
         return reviewSection;
     }
 
-    debugReviewDashboard() {
-        console.log('🔍 Debugging Review Dashboard...');
-        const reviewSection = document.getElementById('review-section');
-        const startReviewBtn = document.getElementById('startReviewBtn');
-        console.log('Review Section:', {
-            exists: !!reviewSection,
-            id: reviewSection?.id,
-            className: reviewSection?.className
-        });
-        console.log('Start Review Button:', {
-            exists: !!startReviewBtn,
-            id: startReviewBtn?.id,
-            text: startReviewBtn?.textContent
-        });
-        if (startReviewBtn) {
-            console.log('✅ Start review button found!');
-        }
-    }
-
     async handleOtherSections(sectionId) {
         console.log(`🎯 Handling ${sectionId} section...`);
-        if (this.dom.reviewSection) {
-            this.dom.reviewSection.style.display = 'none';
-        }
+        
+        if (this.dom.reviewSection) this.dom.reviewSection.style.display = 'none';
+        
         if (this.dom.sectionContainer) {
             this.dom.sectionContainer.style.display = 'block';
             this.dom.sectionContainer.innerHTML = `
@@ -917,25 +1064,26 @@ async prefetchLessonData() {
                 </div>
             `;
         }
+        
         let content = '';
+        
         switch (sectionId) {
             case 'conversation':
                 content = this.conversation.getHtml();
                 this.dom.sectionContainer.innerHTML = content;
                 this.conversation.bindEvents();
                 break;
+                
             case 'listening':
                 content = this.listening.getHtml();
                 this.dom.sectionContainer.innerHTML = content;
                 this.listening.bindEvents();
                 break;
-            case 'quiz':
-                content = await this.handleQuizSection();
-                this.dom.sectionContainer.innerHTML = content;
-                break;
+                
             case 'speaking':
                 await this.handleSpeakingSection();
                 break;
+                
             case 'grammar':
                 if (!this.grammar) {
                     content = `
@@ -962,17 +1110,11 @@ async prefetchLessonData() {
                     if (content) {
                         this.dom.sectionContainer.innerHTML = content;
                         setTimeout(() => {
-                            if (this.grammar.setupTabs) {
-                                this.grammar.setupTabs();
-                            }
-                            if (this.grammar.initEventListeners) {
-                                this.grammar.initEventListeners();
-                            }
+                            if (this.grammar.setupTabs) this.grammar.setupTabs();
+                            if (this.grammar.initEventListeners) this.grammar.initEventListeners();
                             console.log('✅ Grammar rendered and initialized successfully');
                         }, 100);
-                    } else {
-                        throw new Error('گرامر محتوایی برای نمایش ندارد');
-                    }
+                    } else throw new Error('گرامر محتوایی برای نمایش ندارد');
                 } catch (error) {
                     console.error('❌ Grammar render failed:', error);
                     content = `
@@ -989,30 +1131,29 @@ async prefetchLessonData() {
                     this.dom.sectionContainer.innerHTML = content;
                 }
                 break;
+                
             case 'vocab':
                 try {
                     console.log('📦 Loading vocabulary section...');
                     const lessonId = this.lessonManager.currentLesson?.id || '1';
-                    console.log('Current lesson ID from object:', lessonId);
                     let vocabData = null;
+                    
                     if (this.lessonManager.currentLessonData) {
                         vocabData = this.lessonManager.currentLessonData.vocabulary ||
                                    this.lessonManager.currentLessonData.vocab;
                     }
+                    
                     if (!vocabData) {
                         try {
                             console.log(`📥 Loading vocab.json for lesson ${lessonId}...`);
                             const response = await fetch(`data/lesson${lessonId}/vocab.json`);
-                            if (response.ok) {
-                                vocabData = await response.json();
-                                console.log('✅ Loaded from file:', vocabData.length, 'words');
-                            }
+                            if (response.ok) vocabData = await response.json();
                         } catch (error) {
                             console.error('❌ Failed to load vocab file:', error);
                         }
                     }
+                    
                     if (!vocabData && this.sectionRenderer) {
-                        console.log('Trying via sectionRenderer...');
                         try {
                             const sectionData = await this.sectionRenderer.loadSectionData('vocab', lessonId);
                             vocabData = sectionData?.vocabulary || sectionData?.vocab || sectionData;
@@ -1020,25 +1161,16 @@ async prefetchLessonData() {
                             console.error('SectionRenderer failed:', error);
                         }
                     }
+                    
                     if (this.vocabulary && vocabData) {
                         this.vocabulary.init(vocabData);
-                        console.log('✅ Vocabulary initialized with', vocabData.length, 'words');
                         content = this.vocabulary.render();
                         this.dom.sectionContainer.innerHTML = content;
                         setTimeout(() => {
-                            if (this.vocabulary.afterRender) {
-                                this.vocabulary.afterRender();
-                            }
+                            if (this.vocabulary.afterRender) this.vocabulary.afterRender();
                             console.log('✅ Vocabulary ready');
-                            setTimeout(() => {
-                                const input = document.getElementById('vocab-search-input');
-                                const cards = document.querySelectorAll('.vocab-card');
-                                console.log(`🔍 Search input: ${!!input}, Cards: ${cards.length}`);
-                            }, 200);
                         }, 100);
-                    } else {
-                        throw new Error(`Vocabulary data not found for lesson ${lessonId}`);
-                    }
+                    } else throw new Error(`Vocabulary data not found for lesson ${lessonId}`);
                 } catch (error) {
                     console.error('❌ Error in vocabulary section:', error);
                     content = `
@@ -1055,29 +1187,15 @@ async prefetchLessonData() {
                     this.dom.sectionContainer.innerHTML = content;
                 }
                 break;
+                
             default:
                 content = await this.sectionRenderer.renderSection(sectionId);
                 content = this._sanitizeLegacyContent(content);
                 this.dom.sectionContainer.innerHTML = content;
                 break;
         }
+        
         console.log(`✅ ${sectionId} section rendered`);
-    }
-
-    async handleQuizSection() {
-        if (typeof this.quiz.getHtml === 'function') {
-            const content = this.quiz.getHtml();
-            setTimeout(() => {
-                if (this.quiz && typeof this.quiz.init === 'function') {
-                    const lessonId = this.lessonManager.currentLessonId || '1';
-                    this.quiz.init(lessonId);
-                }
-            }, 100);
-            return content;
-        } else if (this.staticTemplates.quiz) {
-            return this.staticTemplates.quiz;
-        }
-        return '<div class="error-section">آزمون در دسترس نیست</div>';
     }
 
     async handleSpeakingSection() {
@@ -1089,6 +1207,7 @@ async prefetchLessonData() {
         try {
             this.dom.sectionContainer.innerHTML = '';
             this.dom.sectionContainer.style.display = 'block';
+            
             let speakingContainer = document.getElementById('speaking-container');
             if (!speakingContainer) {
                 console.log('🔧 Creating speaking-container...');
@@ -1099,11 +1218,13 @@ async prefetchLessonData() {
             } else {
                 speakingContainer.innerHTML = '';
             }
+            
             if (this.speaking && typeof this.speaking.init === 'function') {
                 console.log('⏳ Awaiting speaking.init()...');
                 await this.speaking.init(this.lessonManager.currentLessonData);
                 console.log('✅ speaking.init() completed');
             }
+            
             if (this.speaking && typeof this.speaking.render === 'function') {
                 console.log('🎨 Calling speaking.render()...');
                 this.speaking.render(speakingContainer);
@@ -1141,21 +1262,12 @@ async prefetchLessonData() {
     }
 
     hideAllModules() {
-        if (this.dom.sectionContainer) {
-            this.dom.sectionContainer.style.display = 'none';
-        }
+        if (this.dom.sectionContainer) this.dom.sectionContainer.style.display = 'none';
         const reviewSection = this.dom.reviewSection || document.getElementById('review-section');
-        if (reviewSection) {
-            reviewSection.style.display = 'none';
-        }
-        const moduleContents = document.querySelectorAll('.module-content');
-        moduleContents.forEach(module => {
-            module.style.display = 'none';
-        });
+        if (reviewSection) reviewSection.style.display = 'none';
+        document.querySelectorAll('.module-content').forEach(module => module.style.display = 'none');
         const defaultMessage = document.getElementById('default-message');
-        if (defaultMessage) {
-            defaultMessage.style.display = 'none';
-        }
+        if (defaultMessage) defaultMessage.style.display = 'none';
     }
 
     _sanitizeLegacyContent(htmlContent) {
@@ -1174,9 +1286,7 @@ async prefetchLessonData() {
 
     goToHome() {
         console.log('Navigating to Home');
-        if (this.speaking) {
-            this.speaking.cleanup();
-        }
+        if (this.speaking) this.speaking.cleanup();
         if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         if (this.conversation) this.conversation.stopPlayback();
         if (this.listening) this.listening.stopPlayback();
@@ -1198,12 +1308,8 @@ async prefetchLessonData() {
     }
 
     exitReviewMode() {
-        if (this.dom.reviewSection) {
-            this.dom.reviewSection.style.display = 'none';
-        }
-        if (this.dom.sectionContainer) {
-            this.dom.sectionContainer.style.display = 'block';
-        }
+        if (this.dom.reviewSection) this.dom.reviewSection.style.display = 'none';
+        if (this.dom.sectionContainer) this.dom.sectionContainer.style.display = 'block';
         this.state.isReviewMode = false;
     }
 
@@ -1222,10 +1328,7 @@ async prefetchLessonData() {
             await this.audioManager.playWord(word.trim(), accent);
         } catch (error) {
             console.error('❌ خطای پخش صوت:', error);
-            this.showNotification(
-                `⚠️ خطا در پخش تلفظ "${word}"`,
-                'warning'
-            );
+            this.showNotification(`⚠️ خطا در پخش تلفظ "${word}"`, 'warning');
         }
     }
 
@@ -1270,11 +1373,7 @@ async prefetchLessonData() {
         document.body.appendChild(notification);
         setTimeout(() => {
             notification.style.animation = 'slideOutRight 0.3s ease';
-            setTimeout(() => {
-                if (notification.parentNode) {
-                    notification.remove();
-                }
-            }, 300);
+            setTimeout(() => notification.remove(), 300);
         }, 3000);
     }
 
@@ -1284,11 +1383,33 @@ async prefetchLessonData() {
     }
 }
 
+// راه‌اندازی برنامه
 document.addEventListener('DOMContentLoaded', () => {
     console.log('🚀 Starting English7App...');
     console.log('🔍 Initial HTML check:');
     console.log('- lesson-page exists:', !!document.getElementById('lesson-page'));
     console.log('- review-section exists:', !!document.getElementById('review-section'));
+    console.log('- section-container exists:', !!document.getElementById('section-container'));
+    
     const app = new English7App();
     app.init();
+    
+    // اضافه کردن تابع اضطراری برای فعال‌سازی Quiz
+    window.activateQuiz = function() {
+        console.log('🚨 Activating Quiz manually...');
+        if (app.quiz && typeof app.quiz.init === 'function') {
+            app.quiz.init(1).then(() => {
+                if (typeof app.quiz.renderLanding === 'function') {
+                    app.quiz.renderLanding();
+                }
+            });
+        }
+    };
+    
+    // 🔥 اضافه شده: تابع برای تلاش مجدد Quiz
+    window.retryQuiz = function() {
+        if (app && typeof app.retryQuiz === 'function') {
+            app.retryQuiz();
+        }
+    };
 });

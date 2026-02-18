@@ -3147,3 +3147,38 @@ a:not(.dashboard-btn):not(.nav-item):not(.print-btn) {
 .btn-search-action.secondary:hover {
     background: #f8f9ff;
 }
+/* اصلاح overlay و backdrop */
+.overlay-fix {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 9999;
+    display: none;
+}
+
+/* برای جلوگیری از backdrop-filter در موبایل */
+@media (max-width: 768px) {
+    * {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+    
+    .modal-content, .dialog-box {
+        background: rgba(255, 255, 255, 0.95) !important;
+    }
+}
+
+/* تصحیح z-index */
+.modal, .dialog, .quiz-preview-modal {
+    z-index: 10000;
+    position: fixed;
+}
+
+/* جلوگیری از overflow اضافی */
+body {
+    overflow-x: hidden;
+    position: relative;
+}

@@ -35,6 +35,11 @@
     <link rel="stylesheet" href="css/review.css">
     <link rel="stylesheet" href="css/quiz.css">
     <link rel="stylesheet" href="css/vocabulary-styles.css">
+    <!-- ▼▼▼ اضافه کردن استایل جدید برای Quiz ▼▼▼ -->
+    <link rel="stylesheet" href="css/quiz-modern.css">
+    
+    <!-- ▼▼▼ کتابخانه jsPDF برای تولید PDF ▼▼▼ -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     
@@ -242,7 +247,7 @@
             100% { transform: scale(1); }
         }
         
-        /* ============ دکمه نصب PWA ============ */
+        /* ============ دکمه نصب PWA ============ -->
         .install-btn {
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             color: white;
@@ -277,7 +282,7 @@
             100% { transform: scale(1); box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4); }
         }
         
-        /* ============ حالت آفلاین ============ */
+        /* ============ حالت آفلاین ============ -->
         #offline-indicator {
             position: fixed;
             top: 10px;
@@ -310,7 +315,7 @@
             }
         }
         
-        /* ============ استایل‌های واکنش‌گرا ============ */
+        /* ============ استایل‌های واکنش‌گرا ============ -->
         @media (max-width: 768px) {
             .card-example-audio-bar {
                 flex-direction: row;
@@ -340,6 +345,93 @@
                 width: 100%;
                 max-width: 150px;
             }
+        }
+        
+        /* ▼▼▼ استایل‌های جدید برای بخش آزمون ▼▼▼ */
+        .quiz-pdf-modal .modal-content {
+            max-width: 500px;
+        }
+
+        .btn-pdf-option {
+            width: 100%;
+            margin: 10px 0;
+            padding: 15px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+        }
+
+        .btn-pdf-option:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .quiz-notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: white;
+            border-radius: 10px;
+            padding: 15px 20px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            border-left: 5px solid #667eea;
+            transform: translateX(100%);
+            transition: transform 0.3s ease;
+            z-index: 1000;
+            max-width: 350px;
+        }
+
+        .quiz-notification.show {
+            transform: translateX(0);
+        }
+        
+        /* استایل‌های حالت‌های مختلف */
+        .mode-selector {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 12px;
+            padding: 20px;
+            margin: 20px 0;
+            color: white;
+        }
+
+        .mode-tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .mode-tab {
+            background: rgba(255, 255, 255, 0.2);
+            border: none;
+            border-radius: 8px;
+            padding: 10px 20px;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .mode-tab:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+
+        .mode-tab.active {
+            background: white;
+            color: var(--quiz-primary);
+            font-weight: bold;
+        }
+
+        .mode-description {
+            font-size: 0.9rem;
+            opacity: 0.9;
+            text-align: center;
         }
     </style>
 </head>
@@ -470,10 +562,7 @@
                             </button>
                             <button class="nav-btn" data-section="review">
                                 <i class="fas fa-redo"></i> (Leitner System)مرور
-                            </button>
-                            <button class="nav-btn" data-section="quiz">
-                                <i class="fas fa-clipboard-list"></i> (Quiz)آزمون
-                            </button>
+
                             <button class="nav-btn" data-section="games">
                                 <i class="fas fa-gamepad"></i> (Games)بازی
                             </button>
@@ -491,62 +580,31 @@
                     <div id="default-message" class="app-loader">یکی از بخش‌های بالا را انتخاب کنید...</div>
                     
                     <!-- ================= بخش HTML ماژول آزمون (Quiz) ================= -->
-                    <div id="quiz-module" class="module-content" style="display: none;">
+                    <div id="quiz-section" class="quiz-module" style="display: none;">
+                        <!-- Container اصلی برای Quiz.js -->
+                        <div id="quiz-module-root" class="quiz-wrapper"></div>
                         
-                        <!-- ۱. کارت شروع (Intro) -->
-                        <div id="quiz-intro" class="quiz-card text-center">
-                            <h3>آزمون پایان درس</h3>
-                            <p class="text-muted mb-4">سوالات چند گزینه‌ای برای سنجش یادگیری شما</p>
-                            <div class="alert alert-info">
-                                <i class="fas fa-info-circle"></i>
-                                با زدن دکمه شروع، تایمر فعال می‌شود.
-                            </div>
-                            <button id="start-quiz-btn" class="btn-quiz-primary w-100 mt-3">
-                                <i class="fas fa-play me-2"></i> شروع آزمون
-                            </button>
-                        </div>
-
-                        <!-- ۲. محیط برگزاری آزمون (Question Box) -->
-                        <div id="quiz-box" class="quiz-card hidden">
-                            <div class="quiz-header">
-                                <span class="quiz-timer" id="timer">00:00</span>
-                                <span class="text-muted" id="question-count">...</span>
-                            </div>
-                            
-                            <div class="progress">
-                                <div class="progress-bar" id="quiz-progress" style="width: 0%"></div>
-                            </div>
-
-                            <h4 id="question-text">...</h4>
-
-                            <div id="options-container">
-                                <!-- گزینه‌ها اینجا توسط جاوااسکریپت ساخته می‌شوند -->
-                            </div>
-                        </div>
-
-                        <!-- ۳. کارنامه نهایی (Result) -->
-                        <div id="quiz-result" class="quiz-card text-center hidden">
-                            <div class="result-icon mb-3">
-                                <i class="fas fa-trophy text-warning fa-3x"></i>
-                            </div>
-                            <h3>نتیجه آزمون</h3>
-                            <h1 class="display-4 fw-bold text-primary my-3" id="final-score">0%</h1>
-                            <p id="result-message">...</p>
-                            
-                            <div class="result-stats">
-                                <div class="stat-item">
-                                    <span class="stat-label">درست</span>
-                                    <h5 class="text-success" id="correct-count">0</h5>
+                        <!-- ▼▼▼ Modal برای PDF ▼▼▼ -->
+                        <div id="quiz-pdf-modal" class="quiz-pdf-modal" style="display: none;">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h3>🖨️ خروجی PDF</h3>
+                                    <button class="close-pdf-modal">&times;</button>
                                 </div>
-                                <div class="stat-item">
-                                    <span class="stat-label">غلط</span>
-                                    <h5 class="text-danger" id="wrong-count">0</h5>
+                                <div class="modal-body">
+                                    <div class="pdf-options">
+                                        <button id="btn-pdf-quiz" class="btn-pdf-option">
+                                            📝 دانلود آزمون
+                                        </button>
+                                        <button id="btn-pdf-answers" class="btn-pdf-option">
+                                            📋 دانلود پاسخنامه
+                                        </button>
+                                        <button id="btn-pdf-review" class="btn-pdf-option">
+                                            📊 دانلود گزارش
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
-
-                            <button onclick="location.reload()" class="btn-quiz-primary mt-4 w-100">
-                                <i class="fas fa-redo me-2"></i> بازگشت به خانه
-                            </button>
                         </div>
                     </div>
                     <!-- پایان بخش آزمون -->
@@ -613,6 +671,9 @@
     <!-- 7️⃣ ماژول‌های تکمیلی -->
     <script type="module" src="js/modules/Quiz.js"></script>
     <script type="module" src="js/modules/Games.js"></script>
+    
+    <!-- ▼▼▼ اضافه کردن PDFGenerator.js ▼▼▼ -->
+    <script type="module" src="js/utils/PDFGenerator.js"></script>
     
     <!-- 8️⃣ فایل اصلی برنامه (آخرین اسکریپت) -->
     <script type="module" src="js/app.js"></script>
@@ -852,6 +913,9 @@
                 }
             `;
             document.head.appendChild(style);
+            
+            // ▼▼▼ مدیریت Modal PDF برای Quiz ▼▼▼
+            setupQuizPDFModal();
         });
         
         // ==================== توابع کمکی PWA ====================
@@ -1041,6 +1105,54 @@
             }
         }
         
+        // ▼▼▼ تابع راه‌اندازی Modal PDF برای Quiz ▼▼▼
+        function setupQuizPDFModal() {
+            const pdfModal = document.getElementById('quiz-pdf-modal');
+            if (!pdfModal) return;
+            
+            // دکمه بستن Modal
+            const closeBtn = pdfModal.querySelector('.close-pdf-modal');
+            if (closeBtn) {
+                closeBtn.addEventListener('click', () => {
+                    pdfModal.style.display = 'none';
+                });
+            }
+            
+            // بستن Modal با کلیک خارج
+            pdfModal.addEventListener('click', (e) => {
+                if (e.target === pdfModal) {
+                    pdfModal.style.display = 'none';
+                }
+            });
+            
+            // ذخیره تابع برای باز کردن Modal از Quiz.js
+            window.showQuizPDFModal = function() {
+                pdfModal.style.display = 'flex';
+            };
+            
+            // دکمه‌های PDF
+            document.getElementById('btn-pdf-quiz')?.addEventListener('click', () => {
+                if (window.quizModule?.downloadQuizPDF) {
+                    window.quizModule.downloadQuizPDF();
+                }
+                pdfModal.style.display = 'none';
+            });
+            
+            document.getElementById('btn-pdf-answers')?.addEventListener('click', () => {
+                if (window.quizModule?.downloadAnswerKeyPDF) {
+                    window.quizModule.downloadAnswerKeyPDF();
+                }
+                pdfModal.style.display = 'none';
+            });
+            
+            document.getElementById('btn-pdf-review')?.addEventListener('click', () => {
+                if (window.quizModule?.downloadReviewPDF) {
+                    window.quizModule.downloadReviewPDF();
+                }
+                pdfModal.style.display = 'none';
+            });
+        }
+        
         // تابع کمکی برای مدیریت کش (می‌تواند از داخل اپ هم فراخوانی شود)
         window.pwaUtils = {
             checkCacheStatus,
@@ -1056,6 +1168,10 @@
                     supportsCache: 'caches' in window,
                     isOnline: navigator.onLine
                 };
+            },
+            showQuizPDFModal: function() {
+                const pdfModal = document.getElementById('quiz-pdf-modal');
+                if (pdfModal) pdfModal.style.display = 'flex';
             }
         };
         
@@ -1200,6 +1316,8 @@
             });
         });
     </script>
+
+
 
     <style>
         @keyframes slideIn {
